@@ -77,21 +77,48 @@ code_modify_func_multi <- function(data = temp_dataset,
   }
 
 
-  ## Replace x with ..
-  ## R uses the ..# syntax to refer to an argument by position
-  ## So ..1 means first argument, ..2 means second...
-
-  func_text <- gsub(x = instruction,
-                    pattern = 'x',
-                    replacement = '..',
-                    ignore.case = TRUE)
-
-
-  ## Add text to body of function
-  body(mod_function) <- parse(text = func_text)
+  ## Replace positional placeholders (e.g., x1, x2) with ..# in the parsed AST
+  ## so function names (e.g., pmax) and string literals are not modified.
+  parsed_instruction <- parse(text = instruction)
+  body(mod_function) <- replace_positional_vars(parsed_instruction)
 
   ## Call function with user args list
   return(do.call(mod_function, data_args))
 
 
+}
+
+replace_positional_vars <- function(expr)
+{
+  if (is.symbol(expr))
+  {
+    name <- as.character(expr)
+    if (grepl('^[xX][1-9][0-9]*$', name))
+    {
+      return(as.symbol(paste0('..', substring(name, 2L))))
+    }
+    return(expr)
+  }
+
+  if (is.call(expr) || is.expression(expr) || is.pairlist(expr))
+  {
+    op <- if (is.call(expr) && is.symbol(expr[[1L]])) as.character(expr[[1L]]) else ''
+    for (i in seq_along(expr))
+    {
+      if (op %in% c('$', '@') && i == 3L)
+      {
+        next
+      }
+      if (op %in% c('::', ':::') && i %in% c(2L, 3L))
+      {
+        next
+      }
+      if (!is.null(expr[[i]]) && !identical(expr[[i]], quote(expr = )))
+      {
+        expr[[i]] <- replace_positional_vars(expr[[i]])
+      }
+    }
+  }
+
+  return(expr)
 }
